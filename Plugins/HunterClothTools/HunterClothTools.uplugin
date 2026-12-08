@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Hunter Cloth Tools",
+  "Description": "Source-data bone-chain cloth runtime and editor verification tools.",
+  "Category": "Editor",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [{ "Name": "HunterNativeCloth", "Type": "Runtime", "LoadingPhase": "Default" }, { "Name": "HunterClothTools", "Type": "UncookedOnly", "LoadingPhase": "Default" }],
+  "Plugins": [{ "Name": "ChaosCloth", "Enabled": true }]
+}

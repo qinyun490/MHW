@@ -1,0 +1,15 @@
+/Binaries/
+/Build/
+/Content/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/SourceAssets/
+/Exports/
+**/Binaries/
+**/Intermediate/
+.idea/
+.vs/
+*.sln
+*.user
+*.DotSettings.user
