@@ -5,6 +5,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Hunter/HunterCharacter.h"
+#include "Em160.h"
+#include "Combat/Components/MonsterStateComponent.h"
 #include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMonsterBlast, Log, All);
@@ -90,6 +92,13 @@ void AMonsterBlastArea::BeginWarning(double DetonationTime, bool bGrounded)
 
 void AMonsterBlastArea::Detonate()
 {
+    // 已经放置的地雷有独立计时器，怪物停止当前招式不会撤掉它们。
+    const AEm160* Source = Cast<AEm160>(GetOwner());
+    if (Source && (!IsValid(Source) || Source->MonsterState->GetState() == EMonsterState::Dead))
+    {
+        Destroy();
+        return;
+    }
     Visuals->PlayBurst();
     if (HasAuthority() && FMath::IsFinite(Blast.Damage) && Blast.Damage > 0.f)
     {

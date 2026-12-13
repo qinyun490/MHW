@@ -73,7 +73,13 @@ bool FHunterAxeSawTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("First contact cannot also tick the saw"), Blade->TryBuildContactDamage(Row, Hit, 1, Now, Saw));
     TestTrue(TEXT("Original press allows a saw tick after the interval"), Blade->TryBuildContactDamage(Row, Hit, 1, Now - 1.0, Saw));
     Blade->OnContactDamageCommitted(Target, 1);
-    World->Tick(LEVELTICK_All, Row.AxeSawInterval + 0.02f);
+    // 按正常帧长推进到下一次锯击，避免让角色移动在一帧里模拟整个间隔。
+    const float Elapsed = Row.AxeSawInterval + 0.02f;
+    const int32 Frames = FMath::Max(1, FMath::CeilToInt(Elapsed * 60.f));
+    for (int32 Frame = 0; Frame < Frames; ++Frame)
+    {
+        World->Tick(LEVELTICK_All, Elapsed / Frames);
+    }
     TestFalse(TEXT("Window cap still applies after another interval"), Blade->TryBuildContactDamage(Row, Hit, 1, Now - 1.0, Saw));
     TestTrue(TEXT("New window has its own budget"), Blade->TryBuildContactDamage(Row, Hit, 2, Now - 1.0, Saw));
     Hunter->CombatInputPressed(EHunterCombatInput::Aim);

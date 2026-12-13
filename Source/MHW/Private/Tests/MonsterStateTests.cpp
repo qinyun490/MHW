@@ -222,7 +222,10 @@ bool FMonsterLethalBreakTest::RunTest(const FString& Parameters)
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
     GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
     World->InitializeActorsForPlay(FURL());
-    AEm160* Monster = World->SpawnActor<AEm160>();
+    // 只测致死与破坏的优先级，裸 C++ 怪物没有蓝图上的行为树。
+    AEm160* Monster = World->SpawnActorDeferred<AEm160>(AEm160::StaticClass(), FTransform::Identity);
+    Monster->AutoPossessAI = EAutoPossessAI::Disabled;
+    Monster->FinishSpawning(FTransform::Identity);
     FMonsterPartDefinition Chain;
     Chain.PartId = TEXT("TestChain");
     Chain.RootBoneName = Mesh->GetRefSkeleton().GetBoneName(0);

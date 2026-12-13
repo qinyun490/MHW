@@ -173,8 +173,11 @@ struct MHW_API FBowShotSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "弓箭 · 集中", meta = (DisplayName = "破伤成功派生", EditCondition = "FocusStage == EBowFocusStage::Gather"))
 	FName FocusFollowUpAction;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "弓箭 · 集中", meta = (DisplayName = "最多锁定目标", ClampMin = "1", ClampMax = "12", EditCondition = "FocusStage == EBowFocusStage::Gather"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "弓箭 · 集中", meta = (DisplayName = "最多锁定伤口", ClampMin = "1", ClampMax = "12", EditCondition = "FocusStage == EBowFocusStage::Gather"))
 	int32 FocusTargetLimit = 4;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "弓箭 · 集中", meta = (DisplayName = "最多标记插入箭矢", ClampMin = "0", ClampMax = "12", EditCondition = "FocusStage == EBowFocusStage::Gather"))
+    int32 FocusArrowLimit = 4;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "弓箭 · 集中", meta = (DisplayName = "集中锁定半角", Units = "deg", ClampMin = "1", ClampMax = "60", EditCondition = "FocusStage == EBowFocusStage::Gather"))
 	float FocusHalfAngle = 15.f;
@@ -226,11 +229,7 @@ struct MHW_API FHunterActionRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "起手条件", meta = (DisplayName = "允许起手的姿态"))
     TArray<EHunterWeaponPose> AllowedStartPoses;
 
-    // 普通举盾从开始抬盾到盾生效的时间，和抬盾动画对齐。
-    UPROPERTY(EditAnywhere, Category = "防御", meta = (DisplayName = "举盾生效延迟", ClampMin = "0", Units = "s", EditCondition = "Playback == EHunterActionPlayback::HeldShield"))
-    float GuardRaiseSeconds = 0.2f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "招式", meta = (DisplayName = "猎人蒙太奇"))
+UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "招式", meta = (DisplayName = "猎人蒙太奇"))
 	TObjectPtr<UAnimMontage> Montage = nullptr;
 
     // 人物为主时间轴；部件必须使用相同长度和 Section 布局。

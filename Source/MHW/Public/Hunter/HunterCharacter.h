@@ -524,30 +524,23 @@ private:
 
 	void UpdateStamina(float DeltaSeconds);
 	
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction")
-	TObjectPtr<UAnimMontage> LeftKnockdownMontage;
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(DisplayName="背后受击 · 向前翻滚"))
+    TObjectPtr<UAnimMontage> ForwardLaunchMontage;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction")
-	TObjectPtr<UAnimMontage> RightKnockdownMontage;
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(DisplayName="正面受击 · 向后腾空"))
+    TObjectPtr<UAnimMontage> LaunchHitMontage;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction")
-	TObjectPtr<UAnimMontage> ForwardLaunchMontage;
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(DisplayName="站立死亡"))
+    TObjectPtr<UAnimMontage> StandingDeathMontage;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction")
-	TObjectPtr<UAnimMontage> KnockdownMontage;
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(DisplayName="倒地死亡"))
+    TObjectPtr<UAnimMontage> GroundedDeathMontage;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction", meta = (DisplayName = "背后受击时的前倒地"))
-	TObjectPtr<UAnimMontage> ForwardKnockdownMontage;
-	
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction")
-	TObjectPtr<UAnimMontage> LaunchHitMontage;
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(DisplayName="吼叫受控"))
+    TObjectPtr<UAnimMontage> RoarStunMontage;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction", meta = (ClampMin = "0.0", Units = "s", DisplayName = "躺稳后最长等待时间"))
 	float MaxDownWaitSeconds = 2.f;
-
-	// 蒙太奇时间轴以 30 fps 标记。配置后，站稳并有移动输入才提前淡出。
-	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction", meta = (DisplayName = "站稳可接移动帧（30 fps）"))
-	TMap<TObjectPtr<UAnimMontage>, int32> MoveRecoveryFrames;
 
 	// 第一次进入 DownLoop 时登记；负数表示本次受击尚未开始等待。
 	double AutoGetUpTime = -1.0;
@@ -557,13 +550,19 @@ private:
 	bool bExternalActionBlocked = false;
 	UAnimMontage* GetActiveHitReactionMontage() const;
 	
-	void UpdateDownRecovery();
-	void StartHitReaction(EBodyHitReaction Reaction, EHitDirection Direction, bool bFatalLaunch = false);
-    UPROPERTY(EditDefaultsOnly, Category="Combat|Hit Reaction", meta=(ClampMin="1", Units="cm"))
-    float BackLaunchHeight = 240.f;
+    void UpdateDownRecovery(float DeltaSeconds);
+    float HitFacingYaw = 0.f;
+    bool bGetUpBlendingOut = false;
+    bool IsBlockedOutsideHitReaction() const;
+	void StartHitReaction(EHitDirection Direction, bool bFatalLaunch = false);
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(ClampMin="0", Units="cm", DisplayName="向前翻滚距离"))
+    float ForwardRollDistance = 1500.f;
 
-    UPROPERTY(EditDefaultsOnly, Category="Combat|Hit Reaction", meta=(ClampMin="0", Units="cm"))
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(ClampMin="0", Units="cm", DisplayName="向后击飞距离"))
     float BackLaunchDistance = 1750.f;
+
+    UPROPERTY(EditDefaultsOnly, Category="Hunter|Hit Reaction", meta=(ClampMin="1", Units="cm", DisplayName="向后击飞高度"))
+    float BackLaunchHeight = 240.f;
 
     FVector PendingLaunchAway = FVector::ZeroVector;
     TOptional<EHitDirection> PendingLaunchDirection;

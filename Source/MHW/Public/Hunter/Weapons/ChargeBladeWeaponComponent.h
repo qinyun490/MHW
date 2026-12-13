@@ -53,9 +53,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "盾斧|电锯", meta = (DisplayName = "锯击接触火屑"))
 	TObjectPtr<UMaterialInterface> SawSparkMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "盾斧|电锯", meta = (DisplayName = "锯齿咬合声"))
-
-    double GuardReadyTime = -1.0;
 	void AddSwordEnergy(float Amount);
 	// 尚未装入瓶中的剑能量。
 	UPROPERTY(Transient)
@@ -136,10 +133,10 @@ private:
 	EHunterWeaponPose ShieldPose = EHunterWeaponPose::Normal;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "ChargeBlade|Guard", meta = (DisplayName = "普通格挡倍率"))
-	FGuardMultipliers NormalGuard = FGuardMultipliers(0.20f, 1.00f);
+	FGuardMultipliers NormalGuard = FGuardMultipliers(1.f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "ChargeBlade|Guard", meta = (DisplayName = "精准格挡倍率"))
-	FGuardMultipliers PerfectGuard = FGuardMultipliers(0.10f, 0.60f);
+	FGuardMultipliers PerfectGuard = FGuardMultipliers(0.5f, 0.60f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "ChargeBlade|Guard", meta = (DisplayName = "红盾额外倍率"))
 	FGuardMultipliers RedShieldGuard = FGuardMultipliers(0.50f, 0.55f);

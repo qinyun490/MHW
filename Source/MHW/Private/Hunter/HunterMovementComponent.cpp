@@ -48,8 +48,61 @@ bool UHunterMovementComponent::GetWoundApproachTarget(FVector& OutPoint) const
     return Parts && Parts->GetRecordedWoundLocation(WoundPart, OutPoint);
 }
 
+void UHunterMovementComponent::BeginHitRoll(FAnimMontageInstance& Instance, const FVector& Away, float Distance)
+{
+    EndHitRoll();
+    const UAnimMontage* Montage = Instance.Montage.Get();
+    const int32 Impact = Montage ? Montage->GetSectionIndex(TEXT("Impact")) : INDEX_NONE;
+    if (Impact == INDEX_NONE) return;
+    Instance.PushDisableRootMotion();
+    RollDuration = Montage->GetSectionLength(Impact);
+    if (RollDuration <= UE_SMALL_NUMBER || Distance <= 0.f) return;
+    RollInstanceId = Instance.GetInstanceID();
+    RollDirection = Away.GetSafeNormal2D();
+    RollFacingYaw = RollDirection.Rotation().Yaw;
+    RollDistance = Distance;
+    RollElapsed = 0.f;
+}
+
+void UHunterMovementComponent::EndHitRoll()
+{
+    if (RollInstanceId == INDEX_NONE) return;
+    RollInstanceId = INDEX_NONE;
+    Velocity.X = Velocity.Y = 0.;
+}
+
+void UHunterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta)
+{
+    if (RollInstanceId != INDEX_NONE && !IsWalkable(Hit) && FVector::DotProduct(Hit.Normal, RollDirection) < -0.1)
+        EndHitRoll();
+    Super::HandleImpact(Hit, TimeSlice, MoveDelta);
+}
+
 void UHunterMovementComponent::ApplyRootMotionToVelocity(float DeltaSeconds)
 {
+    if (RollInstanceId != INDEX_NONE)
+    {
+        UAnimInstance* Anim = CharacterOwner->GetMesh()->GetAnimInstance();
+        const FAnimMontageInstance* Playing = Anim ? Anim->GetMontageInstanceForID(RollInstanceId) : nullptr;
+        if (!Playing || Playing->IsStopped() || RollElapsed >= RollDuration)
+        {
+            EndHitRoll();
+            return;
+        }
+        if (DeltaSeconds <= UE_SMALL_NUMBER) return;
+        // 按第一个片段的时长积分减速曲线。每个物理子步只走本段增量，不补偿被墙挡掉的距离。
+        const float Before = RollElapsed / RollDuration;
+        RollElapsed = FMath::Min(RollDuration, RollElapsed + DeltaSeconds *
+            FMath::Max(0.f, Playing->GetPlayRate() * Playing->Montage->RateScale));
+        const float After = RollElapsed / RollDuration;
+        const float Step = RollDistance * (After - Before) * (2.f - Before - After);
+        Velocity.X = RollDirection.X * Step / DeltaSeconds;
+        Velocity.Y = RollDirection.Y * Step / DeltaSeconds;
+        FRotator Facing = UpdatedComponent->GetComponentRotation();
+        Facing.Yaw = FMath::FixedTurn(Facing.Yaw, RollFacingYaw, 600.f * DeltaSeconds);
+        MoveUpdatedComponent(FVector::ZeroVector, Facing, true);
+        return;
+    }
     if (WoundMontageId == INDEX_NONE)
     {
         Super::ApplyRootMotionToVelocity(DeltaSeconds);

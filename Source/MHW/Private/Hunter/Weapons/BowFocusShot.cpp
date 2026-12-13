@@ -100,7 +100,16 @@ void UBowWeaponComponent::RefreshFocusLocks(const AHunterCharacter& Hunter, cons
 		if (It->GetOwner() == &Hunter && It->CanFocusDetonate()) Consider({nullptr, NAME_None, *It});
 	Candidates.StableSort([](const FCandidate& A, const FCandidate& B){ return A.Score > B.Score; });
 	const int32 Limit = FMath::Clamp(Settings.FocusTargetLimit, 1, 12);
-	for (int32 I = 0; I < FMath::Min(Limit, Candidates.Num()); ++I) FocusLocks.Add(Candidates[I].Target);
+	// 旧目标继续优先，插箭只占自己的名额，不能挤掉触发追击所需的伤口。
+    int32 WoundsLeft = Limit;
+    int32 ArrowsLeft = FMath::Clamp(Settings.FocusArrowLimit, 0, 12);
+    for (const FCandidate& Candidate : Candidates)
+    {
+        int32& Remaining = Candidate.Target.Embedded.IsValid() ? ArrowsLeft : WoundsLeft;
+        if (Remaining <= 0) continue;
+        FocusLocks.Add(Candidate.Target);
+        --Remaining;
+    }
 }
 
 bool UBowWeaponComponent::AcceptsFocusImpact(int32 VolleyId) const

@@ -26,7 +26,7 @@ struct MHW_API FMonsterBlastSettings
 	bool bCanBeGuarded = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(DisplayName="爆炸受击反应"))
-	EBodyHitReaction BodyHitReaction = EBodyHitReaction::Knockdown;
+	EBodyHitReaction BodyHitReaction = EBodyHitReaction::Launch;
 };
 
 USTRUCT(BlueprintType)
@@ -62,7 +62,7 @@ struct MHW_API FMonsterActionRow : public FTableRowBase
 	FAttackHitSettings HitSettings;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action|Hit", meta = (DisplayName = "身体受击反应"))
-	EBodyHitReaction BodyHitReaction = EBodyHitReaction::Knockdown;
+	EBodyHitReaction BodyHitReaction = EBodyHitReaction::Launch;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Action", meta=(DisplayName="延时爆点"))
 	FMonsterBlastSettings BlastSettings;

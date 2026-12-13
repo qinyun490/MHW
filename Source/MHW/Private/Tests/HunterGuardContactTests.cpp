@@ -40,7 +40,14 @@ bool FHunterGuardContactTest::RunTest(const FString& Parameters)
     Weapon->ActionTable->RowStruct = FHunterActionRow::StaticStruct();
     FHunterActionRow Guard;
     Guard.Playback = EHunterActionPlayback::HeldShield;
-    Guard.GuardRaiseSeconds = 0.f;
+    UAnimMontage* Montage = NewObject<UAnimMontage>(Weapon);
+    Montage->SetSkeleton(Cube->GetSkeleton());
+    static_cast<UAnimCompositeBase*>(Montage)->SetCompositeLength(1.f);
+    if (Montage->SlotAnimTracks.IsEmpty()) Montage->AddSlot(TEXT("DefaultSlot"));
+    FCompositeSection& Section = Montage->CompositeSections.AddDefaulted_GetRef();
+    Section.SectionName = TEXT("Default");
+    Section.Link(Montage, 0.f);
+    Guard.Montage = Montage;
     Weapon->ActionTable->AddRow(TEXT("Guard"), Guard);
     FHunterActionRule& Rule = Weapon->EntryRules.AddDefaulted_GetRef();
     Rule.Input = EHunterCombatInput::WeaponSpecial;
@@ -66,7 +73,12 @@ bool FHunterGuardContactTest::RunTest(const FString& Parameters)
         Mesh->SetPhysicsAsset(Physics, true);
     }
     Hunter->GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Hunter->GetMesh()->SetAnimInstanceClass(UHunterAnimInstance::StaticClass());
     Hunter->CombatInputPressed(EHunterCombatInput::WeaponSpecial);
+    const int32 StartupId = Hunter->GetActionMontageInstanceId();
+    UANS_ShieldGuardWindow* Window = NewObject<UANS_ShieldGuardWindow>(Montage);
+    Hunter->SetShieldGuardWindow(StartupId, *Window, true);
+    TestTrue(TEXT("Guard ready handoff"),Hunter->HandleWeaponActionEvent(TEXT("盾斧.事件.举盾就绪"), StartupId));
     TestTrue(TEXT("RT opens a physical shield"), Hunter->GetWeaponPose() == EHunterWeaponPose::Guarding &&
         Shield->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
     TestNotNull(TEXT("Hunter body exists"), Hunter->GetMesh()->GetBodyInstance(Root));
@@ -101,6 +113,8 @@ bool FHunterGuardContactTest::RunTest(const FString& Parameters)
         Request.Attacker = Attacker;
         Request.EffectCauser = Attacker;
         Request.IncomingDamage = 20.f;
+        // 这里只比较接触顺序，躯干命中后不启动位移，以便重复使用同一组采样点。
+        Request.BodyHitReaction = EBodyHitReaction::None;
         Request.bCanBeGuarded = bBlockable;
         Request.GuardDamageFraction = Fraction;
         FAttackHitResolution Resolution;
@@ -150,10 +164,6 @@ bool FHunterGuardContactTest::RunTest(const FString& Parameters)
 
     // 用真实招式实例驱动通知入口，验证变形斩的窗口与 RT 独立。
     Hunter->GetMesh()->SetAnimInstanceClass(UHunterAnimInstance::StaticClass());
-    UAnimMontage* Montage = NewObject<UAnimMontage>(Weapon);
-    Montage->SetSkeleton(Cube->GetSkeleton());
-    Montage->SetCompositeLength(1.f);
-    Montage->AddAnimCompositeSection(TEXT("Default"), 0.f);
     FHunterActionRow Morph;
     Morph.Montage = Montage;
     Weapon->ActionTable->AddRow(TEXT("Morph"), Morph);
@@ -161,7 +171,9 @@ bool FHunterGuardContactTest::RunTest(const FString& Parameters)
     MorphRule.Input = EHunterCombatInput::Primary;
     MorphRule.ActionName = TEXT("Morph");
     Hunter->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-    TestTrue(TEXT("Start morph through its action rule"), Hunter->TryAttack(FHunterInputRequest{}));
+    FHunterInputRequest Primary;
+    Primary.EventTime = World->GetTimeSeconds();
+    TestTrue(TEXT("Start morph through its action rule"), Hunter->TryAttack(Primary));
     UAnimInstance* Anim = Hunter->GetMesh()->GetAnimInstance();
     FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
     if (TestNotNull(TEXT("Current morph montage instance"), Instance))

@@ -5,6 +5,7 @@
 #include "BrainComponent.h"
 #include "Combat/Components/MonsterStateComponent.h"
 #include "Em160.h"
+#include "Combat/MonsterBlastArea.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -64,6 +65,10 @@ void AHunterGameMode::FinishHunt(EHuntPhase Result)
 {
     if (Phase == EHuntPhase::Won || Phase == EHuntPhase::Lost) return;
     Phase = Result;
+    for (TActorIterator<AMonsterBlastArea> It(GetWorld()); It; ++It)
+    {
+        if (It->GetOwner() == Target.Get()) It->Destroy();
+    }
     // 等这一击的采样和伤害回调返回，再结束战斗动作。
     GetWorldTimerManager().SetTimerForNextTick(this, &AHunterGameMode::EndCombat);
 }

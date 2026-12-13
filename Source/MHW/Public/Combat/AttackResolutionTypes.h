@@ -29,9 +29,9 @@ UENUM(BlueprintType)
 enum class EBodyHitReaction : uint8
 {
     None      UMETA(DisplayName = "无身体受击反应"),
-    Light     UMETA(DisplayName = "踉跄"),
-    Knockdown UMETA(DisplayName = "倒地"),
-    Launch    UMETA(DisplayName = "击飞")
+    Light     UMETA(Hidden),
+    Knockdown UMETA(Hidden),
+    Launch    UMETA(DisplayName = "按来向翻滚（前 / 后击飞）")
 };
 
 // 防御或回避采用的方法。
@@ -140,7 +140,7 @@ struct MHW_API FAttackHitRequest
     float GuardDamageFraction = 0.2f;
     bool bCanBeEvaded = true;
     
-    EBodyHitReaction BodyHitReaction = EBodyHitReaction::Knockdown;
+    EBodyHitReaction BodyHitReaction = EBodyHitReaction::Launch;
 };
 
 // 目标侧给出的处理计划。

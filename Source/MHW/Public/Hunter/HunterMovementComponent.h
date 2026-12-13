@@ -3,6 +3,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HunterMovementComponent.generated.h"
 
+struct FAnimMontageInstance;
 class UAnimSequence;
 class UBlendSpace;
 class UMonsterPartComponent;
@@ -13,6 +14,8 @@ class MHW_API UHunterMovementComponent : public UCharacterMovementComponent
     GENERATED_BODY()
 
 public:
+    void BeginHitRoll(FAnimMontageInstance& Instance, const FVector& Away, float Distance);
+    void EndHitRoll();
     void BeginAnimationFlight(UBlendSpace& Space, float Angle, int32 MontageInstanceId);
     void InterruptAnimationFlight();
     void BeginWoundApproach(UMonsterPartComponent& Parts, FName PartId, int32 MontageInstanceId, float StrikeTime);
@@ -33,6 +36,14 @@ protected:
 
 private:
     void EndAnimationFlight();
+    int32 RollInstanceId = INDEX_NONE;
+    FVector RollDirection = FVector::ZeroVector;
+    float RollDistance = 0.f;
+    float RollElapsed = 0.f;
+    float RollDuration = 0.f;
+    float RollFacingYaw = 0.f;
+
+    virtual void HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta) override;
 
     TWeakObjectPtr<UMonsterPartComponent> WoundTarget;
     FName WoundPart;

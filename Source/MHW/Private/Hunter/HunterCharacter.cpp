@@ -2018,7 +2018,7 @@ void AHunterCharacter::Tick(float DeltaSeconds)
             && (ActiveAction.bSpinAxeBladeDuringAction || (AttackTrace->IsWindowOpen() && Blade->CanSawOnContact(ActiveAction)));
         CastChecked<UChargeBladeShieldMesh>(ShieldMesh)->SetSawSwingActive(bSpinDuringSwing);
     }
-    UpdateDownRecovery();
+    UpdateDownRecovery(DeltaSeconds);
     UpdateStamina(DeltaSeconds);
     const APlayerController* PlayerController = Cast<APlayerController>(GetController());
     if (CameraFadeAmount > 0.f && (!PlayerController || !PlayerController->IsLocalController() || PlayerController->GetViewTarget() != this))
@@ -2471,6 +2471,8 @@ void AHunterCharacter::RefreshWeaponVisuals()
 void AHunterCharacter::RefreshBowAttachments()
 {
     if (!CurrentWeapon || CurrentWeapon->WeaponType != EHunterWeaponType::Ranged) return;
+    // 逻辑角色或尚未装配模型的角色没有可查询的手部、背部挂点。
+    if (!GetMesh() || !GetMesh()->GetSkeletalMeshAsset()) return;
     const bool bDrawn = WeaponCarryState == EHunterWeaponCarryState::Drawn;
     auto Mount = [this](USkeletalMeshComponent* Part, FName Bone, const FTransform& Offset)
     {
@@ -2895,7 +2897,9 @@ bool AHunterCharacter::TryGetAimTargetPoint(float MaxDistance, FVector& OutTarge
 
 bool AHunterCharacter::CanUseMovementInput() const
 {
-    if (bActionBlocked)
+    // 起身自然混出时只提前交还移动，攻击等操作仍等受击蒙太奇结束。
+    if (bActionBlocked && (!bGetUpBlendingOut || IsBlockedOutsideHitReaction()
+        || bEndingPlay || !GetCharacterMovement()->IsMovingOnGround()))
     {
         return false;
     }
@@ -2989,7 +2993,10 @@ FAttackHitResolution AHunterCharacter::EvaluateAttackHit(const FAttackHitRequest
         Resolution.Outcome = EAttackHitOutcome::Guarded;
         Resolution.DefenseMethod = Method;
         Resolution.bPerfect = bPerfect;
-        Resolution.DamageToApply = Request.IncomingDamage * Multipliers.DamageMultiplier;
+        // 怪物招式指定基础削血比例，武器普通/精防/红盾倍率只修正一次。
+        if (!FMath::IsFinite(Request.GuardDamageFraction)) return FAttackHitResolution{};
+        Resolution.DamageToApply = Request.IncomingDamage * FMath::Clamp(
+            Request.GuardDamageFraction * Multipliers.DamageMultiplier, 0.f, 1.f);
         Resolution.GuardRecoilLevel = Level;
         Resolution.StaminaCost = Cost;
         Resolution.bApplyHitReaction = Level != EGuardRecoilLevel::None;
@@ -3010,7 +3017,7 @@ FAttackHitResolution AHunterCharacter::EvaluateAttackHit(const FAttackHitRequest
     }
     Resolution.Outcome = EAttackHitOutcome::BodyHit;
     Resolution.HitDirection = Request.ResolveHitDirection(GetActorRotation().Yaw);
-    if (Request.BodyHitReaction == EBodyHitReaction::Launch)
+    if (Request.BodyHitReaction != EBodyHitReaction::None)
     {
         const float ForwardDot = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(),
             Request.DirectionToHitSource.GetSafeNormal2D());
@@ -3138,7 +3145,7 @@ bool AHunterCharacter::CommitAttackHit(const FAttackHitRequest& Request, const F
     }
     if (Resolution.Outcome != EAttackHitOutcome::BodyHit || HitSnapshot.Hit.GetComponent() != GetMesh()) return false;
     if (IsProtectedByDownReaction()) return false;
-    const TOptional<EHitDirection> LaunchDirection = Resolution.bApplyHitReaction && HitSnapshot.BodyHitReaction == EBodyHitReaction::Launch
+    const TOptional<EHitDirection> LaunchDirection = Resolution.bApplyHitReaction
         ? TOptional<EHitDirection>(Resolution.HitDirection) : TOptional<EHitDirection>();
     TGuardValue<TOptional<EHitDirection>> PendingLaunch(PendingLaunchDirection, LaunchDirection);
     TGuardValue<FVector> LaunchAway(PendingLaunchAway, -HitSnapshot.DirectionToHitSource.GetSafeNormal2D());
@@ -3160,7 +3167,7 @@ bool AHunterCharacter::CommitAttackHit(const FAttackHitRequest& Request, const F
         ActiveActionName == HitActionName &&
         ActiveMontageInstanceId == HitMontageInstanceId)
     {
-        StartHitReaction(HitSnapshot.BodyHitReaction, Resolution.HitDirection);
+        StartHitReaction(Resolution.HitDirection);
     }
     return true;
 }
@@ -3178,7 +3185,7 @@ void AHunterCharacter::RefreshStateFromHealth()
     }
     bDead = true;
     if (PendingLaunchDirection.IsSet())
-        StartHitReaction(EBodyHitReaction::Launch, PendingLaunchDirection.GetValue(), true);
+        StartHitReaction(PendingLaunchDirection.GetValue(), true);
     RefreshActionBlock();
     if (ActiveBodyHitReaction == EBodyHitReaction::None)
     {
@@ -3192,11 +3199,7 @@ void AHunterCharacter::PlayDeathMontage(bool bGroundedPose)
     UAnimInstance* Anim = GetMesh()->GetAnimInstance();
     if (!Anim || bEndingPlay) return;
 
-    static const TSoftObjectPtr<UAnimMontage> StandingDeath(
-        FSoftObjectPath(TEXT("/Game/提取资源/猎人/受击动作/死亡.死亡")));
-    static const TSoftObjectPtr<UAnimMontage> GroundedDeath(
-        FSoftObjectPath(TEXT("/Game/提取资源/猎人/受击动作/死亡躺着.死亡躺着")));
-    UAnimMontage* Death = (bGroundedPose ? GroundedDeath : StandingDeath).LoadSynchronous();
+    UAnimMontage* Death = bGroundedPose ? GroundedDeathMontage.Get() : StandingDeathMontage.Get();
     if (Death && Anim->Montage_Play(Death) > 0.f)
     {
         if (FAnimMontageInstance* Instance = Anim->GetActiveInstanceForMontage(Death))
@@ -3423,19 +3426,8 @@ void AHunterCharacter::UpdateStamina(float DeltaSeconds)
 
 UAnimMontage* AHunterCharacter::GetActiveHitReactionMontage() const
 {
-    switch (ActiveBodyHitReaction)
-    {
-        case EBodyHitReaction::Light: // 历史资产仍按倒地处理。
-        case EBodyHitReaction::Knockdown:
-            if (ActiveHitDirection == EHitDirection::Left && RightKnockdownMontage) return RightKnockdownMontage.Get();
-            if (ActiveHitDirection == EHitDirection::Right && LeftKnockdownMontage) return LeftKnockdownMontage.Get();
-            return ActiveHitDirection == EHitDirection::Back && ForwardKnockdownMontage
-                ? ForwardKnockdownMontage.Get() : KnockdownMontage.Get();
-        case EBodyHitReaction::Launch:
-            return ActiveHitDirection == EHitDirection::Back && ForwardLaunchMontage
-                ? ForwardLaunchMontage.Get() : LaunchHitMontage.Get();
-        default: return nullptr;
-    }
+    if (ActiveBodyHitReaction == EBodyHitReaction::None) return nullptr;
+    return ActiveHitDirection == EHitDirection::Back ? ForwardLaunchMontage.Get() : LaunchHitMontage.Get();
 }
 
 void AHunterCharacter::OnRoarTagChanged(const FGameplayTag Tag, int32 Count)
@@ -3448,9 +3440,7 @@ void AHunterCharacter::OnRoarTagChanged(const FGameplayTag Tag, int32 Count)
         bRecoveringFromRoar = false;
         RefreshActionBlock();
         if (!Anim || ActiveBodyHitReaction != EBodyHitReaction::None) return;
-        static const TSoftObjectPtr<UAnimMontage> Reaction(
-            FSoftObjectPath(TEXT("/Game/提取资源/猎人/受击动作/吼叫.吼叫")));
-        UAnimMontage* Montage = Reaction.LoadSynchronous();
+        UAnimMontage* Montage = RoarStunMontage.Get();
         if (Montage && Anim->Montage_Play(Montage) > 0.f)
         {
             RoarReaction = Montage;
@@ -3486,9 +3476,15 @@ void AHunterCharacter::OnRoarReactionEnded(UAnimMontage* Montage, bool bInterrup
     if (!bEndingPlay) RefreshActionBlock();
 }
 
+bool AHunterCharacter::IsBlockedOutsideHitReaction() const
+{
+    return bDead || bRecoveringFromRoar || ASC->HasMatchingGameplayTag(TAG_RoarStun)
+        || bExternalActionBlocked || !PowerClashPhase.IsNone();
+}
+
 void AHunterCharacter::RefreshActionBlock()
 {
-    const bool bShouldBlock = bDead || bRecoveringFromRoar || ASC->HasMatchingGameplayTag(TAG_RoarStun) || bExternalActionBlocked || !PowerClashPhase.IsNone() || ActiveBodyHitReaction != EBodyHitReaction::None;
+    const bool bShouldBlock = IsBlockedOutsideHitReaction() || ActiveBodyHitReaction != EBodyHitReaction::None;
     if (bActionBlocked == bShouldBlock) return;
 
     bActionBlocked = bShouldBlock;
@@ -3521,60 +3517,52 @@ bool AHunterCharacter::IsProtectedByDownReaction() const
         || Section == TEXT("Settle") || Section == TEXT("DownLoop");
 }
 
-void AHunterCharacter::UpdateDownRecovery()
+void AHunterCharacter::UpdateDownRecovery(float DeltaSeconds)
 {
     if (bEndingPlay) return;
-    const bool bLaunched = ActiveBodyHitReaction == EBodyHitReaction::Launch;
-    if (!bLaunched && ActiveBodyHitReaction != EBodyHitReaction::Knockdown) return;
-
+    if (ActiveBodyHitReaction == EBodyHitReaction::None) return;
     UAnimInstance* Anim = GetMesh()->GetAnimInstance();
     UAnimMontage* Montage = GetActiveHitReactionMontage();
     if (!Anim || !Montage) return;
 
-    if (const int32* Frame = MoveRecoveryFrames.Find(Montage))
-    {
-        constexpr float TimelineFramesPerSecond = 30.f;
-        if (*Frame > 0 && !bDead && !bExternalActionBlocked && GetCharacterMovement()->IsMovingOnGround()
-            && MoveInput.SizeSquared() >= FMath::Square(0.2f) && !Anim->Montage_GetIsStopped(Montage)
-            && Anim->Montage_GetPosition(Montage) >= *Frame / TimelineFramesPerSecond)
-        {
-            Anim->Montage_Stop(0.10f, Montage);
-            return;
-        }
-    }
-
-    static const FName WaitGroundSection(TEXT("WaitGround"));
-    static const FName LandSection(TEXT("Land"));
     static const FName DownLoopSection(TEXT("DownLoop"));
     static const FName RecoverSection(TEXT("Recover"));
     const FName Section = Anim->Montage_GetCurrentSection(Montage);
 
-    if (bLaunched && Section == WaitGroundSection)
+    // 后飞动画沿角色局部后方运动。用命中当帧的来向校正偏航，保持弹道和镜头独立。
+    // 前滚的转向已在移动组件中处理。起身时也逐步转到起身方向，避免侧击后瞬间转回。
+    if ((Montage == LaunchHitMontage && Section == TEXT("Impact"))
+        || (Section == RecoverSection && !bGetUpBlendingOut))
     {
-        if (!GetCharacterMovement()->IsMovingOnGround()) return;
-
-        if (Montage->GetSectionIndex(LandSection) != INDEX_NONE)
+        FRotator Facing = GetActorRotation();
+        const float TurnRate = Section == RecoverSection ? 420.f : 600.f;
+        const float Yaw = FMath::FixedTurn(Facing.Yaw, HitFacingYaw, TurnRate * DeltaSeconds);
+        if (!FMath::IsNearlyZero(FMath::FindDeltaAngleDegrees(Facing.Yaw, Yaw)))
         {
-            Anim->Montage_JumpToSection(LandSection, Montage);
-            return;
+            Facing.Yaw = Yaw;
+            GetCharacterMovement()->MoveUpdatedComponent(FVector::ZeroVector, Facing, true);
         }
-        if (bDead)
-        {
-            ActiveBodyHitReaction = EBodyHitReaction::None;
-            PlayDeathMontage(true);
-            return;
-        }
-        // 旧击飞蒙太奇从 WaitGround 直接进入 Recover。
+        return;
     }
-    else if (Section == DownLoopSection)
+
+    // 只有向后腾空才有等待落地段，向前翻滚的 002 保持完整。
+    if (Section == TEXT("WaitGround") && Montage == LaunchHitMontage)
     {
+        if (GetCharacterMovement()->IsMovingOnGround())
+            Anim->Montage_JumpToSection(TEXT("Land"), Montage);
+        return;
+    }
+    if (Section == DownLoopSection)
+    {
+        // 台阶或落差处，接触地面后才计时和起身。
+        if (!GetCharacterMovement()->IsMovingOnGround()) return;
         if (bDead)
         {
             ActiveBodyHitReaction = EBodyHitReaction::None;
             PlayDeathMontage(true);
             return;
         }
-        // Land 自然播完后才进入这里。循环重播时保留同一个截止时间。
+        // 循环重播时保留同一个截止时间。
         const double Now = GetWorld()->GetTimeSeconds();
         if (AutoGetUpTime < 0.0)
         {
@@ -3584,14 +3572,8 @@ void AHunterCharacter::UpdateDownRecovery()
         constexpr float GetUpInputThreshold = 0.2f;
         const FVector Direction = MoveInput.SizeSquared() >= FMath::Square(GetUpInputThreshold)
             ? GetDesiredMoveDirection() : FVector::ZeroVector;
-        if (!Direction.IsNearlyZero())
-        {
-            SetActorRotation(FRotator(0.f, Direction.Rotation().Yaw, 0.f));
-        }
-        else if (Now < AutoGetUpTime)
-        {
-            return;
-        }
+        if (Direction.IsNearlyZero() && Now < AutoGetUpTime) return;
+        HitFacingYaw = Direction.IsNearlyZero() ? GetActorRotation().Yaw : Direction.Rotation().Yaw;
     }
     else
     {
@@ -3604,18 +3586,29 @@ void AHunterCharacter::UpdateDownRecovery()
         Anim->Montage_Stop(0.08f, Montage);
         return;
     }
+    // 只给真正进入 Recover 的实例注册，受击中断和死亡均不提前解锁。
+    FOnMontageBlendingOutStarted BlendOut;
+    BlendOut.BindWeakLambda(this, [this](UAnimMontage* Finished, bool bInterrupted)
+    {
+        if (bInterrupted || bDead || bEndingPlay || Finished != GetActiveHitReactionMontage()) return;
+        bGetUpBlendingOut = true;
+        RefreshFacingMode();
+    });
+    Anim->Montage_SetBlendingOutDelegate(BlendOut, Montage);
     Anim->Montage_JumpToSection(RecoverSection, Montage);
 }
 
-void AHunterCharacter::StartHitReaction(EBodyHitReaction Reaction, EHitDirection Direction, bool bFatalLaunch)
+void AHunterCharacter::StartHitReaction(EHitDirection Direction, bool bFatalLaunch)
 {
-    if (Reaction == EBodyHitReaction::None || bEndingPlay || (!bFatalLaunch && (bDead || bActionBlocked)))
+    if (bEndingPlay || (!bFatalLaunch && (bDead || bActionBlocked)))
     {
         return;
     }
 
     AutoGetUpTime = -1.0;
-    ActiveBodyHitReaction = Reaction == EBodyHitReaction::Light ? EBodyHitReaction::Knockdown : Reaction;
+    bGetUpBlendingOut = false;
+    HitFacingYaw = GetActorRotation().Yaw;
+    ActiveBodyHitReaction = EBodyHitReaction::Launch;
     ActiveHitDirection = Direction;
     RefreshActionBlock();
 
@@ -3627,20 +3620,29 @@ void AHunterCharacter::StartHitReaction(EBodyHitReaction Reaction, EHitDirection
         const float Result = Anim->Montage_Play(Montage, 1.f, EMontagePlayReturnType::MontageLength, 0.f, false);
         if (Result > 0.f)
         {
-            if (Reaction == EBodyHitReaction::Launch && Montage == LaunchHitMontage
-                && Montage->IsValidSectionName(TEXT("WaitGround")) && Montage->IsValidSectionName(TEXT("Land")))
+            // Direction 是攻击来源。背后受击向前滚，正面受击向后飞。
+            if (FAnimMontageInstance* Instance = Anim->GetActiveInstanceForMontage(Montage))
             {
-                const float Gravity = FMath::Abs(GetCharacterMovement()->GetGravityZ());
-                FAnimMontageInstance* Instance = Anim->GetActiveInstanceForMontage(Montage);
-                if (Instance && Gravity > UE_KINDA_SMALL_NUMBER)
+                const bool bForward = Direction == EHitDirection::Back;
+                const FVector Away = PendingLaunchAway.IsNearlyZero()
+                    ? GetActorForwardVector() * (bForward ? 1.f : -1.f) : PendingLaunchAway;
+                if (bForward)
                 {
-                    const float UpSpeed = FMath::Sqrt(2.f * Gravity * BackLaunchHeight);
-                    const float FlightTime = 2.f * UpSpeed / Gravity;
-                    const FVector Away = PendingLaunchAway.IsNearlyZero() ? -GetActorForwardVector().GetSafeNormal2D() : PendingLaunchAway;
-                    // 后击飞的位移由胶囊和重力驱动，蒙太奇负责受击姿势。
-                    Instance->PushDisableRootMotion();
-                    Anim->Montage_SetNextSection(TEXT("WaitGround"), TEXT("WaitGround"), Montage);
-                    LaunchCharacter(Away * (BackLaunchDistance / FlightTime) + FVector::UpVector * UpSpeed, true, true);
+                    CastChecked<UHunterMovementComponent>(GetCharacterMovement())->BeginHitRoll(
+                        *Instance, Away, ForwardRollDistance);
+                }
+                else if (Montage->IsValidSectionName(TEXT("WaitGround")) && Montage->IsValidSectionName(TEXT("Land")))
+                {
+                    HitFacingYaw = (-Away).Rotation().Yaw;
+                    const float Gravity = FMath::Abs(GetCharacterMovement()->GetGravityZ());
+                    if (Gravity > UE_KINDA_SMALL_NUMBER && BackLaunchHeight > 0.f)
+                    {
+                        Instance->PushDisableRootMotion();
+                        const float UpSpeed = FMath::Sqrt(2.f * Gravity * BackLaunchHeight);
+                        const float FlightTime = 2.f * UpSpeed / Gravity;
+                        Anim->Montage_SetNextSection(TEXT("WaitGround"), TEXT("WaitGround"), Montage);
+                        LaunchCharacter(Away * (BackLaunchDistance / FlightTime) + FVector::UpVector * UpSpeed, true, true);
+                    }
                 }
             }
             if (FOnMontageEnded* EndDelegate = Anim->Montage_GetEndedDelegate(Montage))
@@ -3657,6 +3659,8 @@ void AHunterCharacter::StartHitReaction(EBodyHitReaction Reaction, EHitDirection
 void AHunterCharacter::HandleHitReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
     if (Montage != GetActiveHitReactionMontage()) return;
+    bGetUpBlendingOut = false;
+    CastChecked<UHunterMovementComponent>(GetCharacterMovement())->EndHitRoll();
     ActiveBodyHitReaction = EBodyHitReaction::None;
     if (bDead) PlayDeathMontage(true);
     else if (!bEndingPlay) RefreshActionBlock();

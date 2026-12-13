@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimMontage.h"
+#include "Engine/SkeletalMesh.h"
+#include "Combat/Animation/ANS_ShieldGuardWindow.h"
 #include "Animation/BlendSpace.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -49,18 +52,45 @@ bool FHunterHeldPoseTest::RunTest(const FString& Parameters)
     Shield->WeaponLogicClass = UChargeBladeWeaponComponent::StaticClass();
     FHunterActionRow Guard;
     Guard.Playback = EHunterActionPlayback::HeldShield;
-    Guard.GuardRaiseSeconds = 0.1f;
+    USkeletalMesh* Cube = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+    if (!TestNotNull(TEXT("Test skeleton"), Cube)) return false;
+    UAnimMontage* Montage = NewObject<UAnimMontage>(Shield);
+    Montage->SetSkeleton(Cube->GetSkeleton());
+    static_cast<UAnimCompositeBase*>(Montage)->SetCompositeLength(1.f);
+    if (Montage->SlotAnimTracks.IsEmpty()) Montage->AddSlot(TEXT("DefaultSlot"));
+    FCompositeSection& Section = Montage->CompositeSections.AddDefaulted_GetRef();
+    Section.SectionName = TEXT("Default");
+    Section.Link(Montage, 0.f);
+    Guard.Montage = Montage;
+    Guard.bAllowMovementInput = true;
     AHunterCharacter* GuardHunter = SpawnHunter(Shield, Guard);
+    GuardHunter->GetMesh()->SetSkeletalMeshAsset(Cube);
+    GuardHunter->GetMesh()->SetAnimInstanceClass(UHunterAnimInstance::StaticClass());
     GuardHunter->CombatInputPressed(RT);
-    TestTrue(TEXT("RT starts raising without a montage"), GuardHunter->GetWeaponPose() == EHunterWeaponPose::RaisingShield);
+    TestTrue(TEXT("RT starts the shield montage"), GuardHunter->GetWeaponPose() == EHunterWeaponPose::RaisingShield);
     FHunterActionRow Counter;
     Counter.AllowedStartPoses.Add(EHunterWeaponPose::Guarding);
     UChargeBladeWeaponComponent* GuardLogic = GuardHunter->FindComponentByClass<UChargeBladeWeaponComponent>();
     TestTrue(TEXT("Raising cannot start a guard-only follow-up"), GuardLogic && !GuardLogic->CanExecuteAction(Counter));
     GuardHunter->CombatInputReleased(RT);
+    TestTrue(TEXT("Release immediately exits the guard pose"), GuardHunter->GetWeaponPose() == EHunterWeaponPose::Normal);
+    // 测试世界没有正常渲染帧。推进 0.1 秒混出并派发结束委托后，再验证下一次按下。
+    GuardHunter->GetMesh()->TickAnimation(0.12f, false);
+    GuardHunter->GetMesh()->ConditionallyDispatchQueuedAnimEvents();
     TestTrue(TEXT("Early release cancels raising"), !GuardHunter->IsActionPlaying() && GuardHunter->GetWeaponPose() == EHunterWeaponPose::Normal);
     GuardHunter->CombatInputPressed(RT);
-    World->Tick(LEVELTICK_All, 0.2f);
+    const int32 Id = GuardHunter->GetActionMontageInstanceId();
+    const FName Ready(TEXT("盾斧.事件.举盾就绪"));
+    TestFalse(TEXT("No handoff before the guard window"), GuardHunter->HandleWeaponActionEvent(Ready, Id));
+    auto* Normal = NewObject<UANS_ShieldGuardWindow>(Montage);
+    auto* Perfect = NewObject<UANS_ShieldGuardWindow>(Montage);
+    Perfect->bAllowsPerfectGuard = true;
+    GuardHunter->SetShieldGuardWindow(Id, *Normal, true);
+    GuardHunter->SetShieldGuardWindow(Id, *Perfect, true);
+    TestFalse(TEXT("Do not drop an active perfect window"), GuardHunter->HandleWeaponActionEvent(Ready, Id));
+    GuardHunter->SetShieldGuardWindow(Id, *Perfect, false);
+    TestTrue(TEXT("Ready event transfers to held guard"), GuardHunter->HandleWeaponActionEvent(Ready, Id));
+    TestTrue(TEXT("Held guard can move"), GuardHunter->CanUseMovementInput());
     TestTrue(TEXT("Guard matures while held"), GuardHunter->GetWeaponPose() == EHunterWeaponPose::Guarding);
     TestTrue(TEXT("Guard-only follow-up is allowed when ready"), GuardLogic && GuardLogic->CanExecuteAction(Counter));
     GuardHunter->CombatInputPressed(EHunterCombatInput::Aim);
