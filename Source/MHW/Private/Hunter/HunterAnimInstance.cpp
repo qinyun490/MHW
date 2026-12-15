@@ -389,17 +389,14 @@ void UHunterAnimInstance::UpdateLocomotionBlendX(const AHunterCharacter& Hunter,
 EHunterStartDirection UHunterAnimInstance::SelectStartDirection(float Angle)
 {
 	const float AbsAngle = FMath::Abs(Angle);
-
 	if (AbsAngle <= 45.f)
 	{
 		return EHunterStartDirection::Forward;
 	}
-
 	if (AbsAngle >= 135.f)
 	{
 		return EHunterStartDirection::Backward;
 	}
-
 	return Angle > 0.f ? EHunterStartDirection::Right : EHunterStartDirection::Left;
 }
 

@@ -75,6 +75,7 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Monster|Action")
 	bool PlayAction(FName ActionName);
+	static float PlayTransitionMontage(UAnimInstance& Anim, UAnimMontage& Montage, float Rate, bool bStopAllMontages = true);
 	void PlaceActionBlasts(const UAN_MonsterBlast& Placement, int32 MontageInstanceId);
 
 	bool CanStartAction(FName ActionName) const;
@@ -92,6 +93,10 @@ public:
 	void StopAction();
 
 	bool IsActionInProgress() const { return bActionInProgress; }
+	bool IsCurrentActionInstance(int32 Id) const
+	{
+		return bActionInProgress && !bInPowerClash && Id != INDEX_NONE && Id == ActionInstanceId;
+	}
 
 	UFUNCTION(BlueprintPure, Category = "怪物|角力", meta = (DisplayName = "正在角力"))
 	bool IsPowerClashing() const { return bInPowerClash; }
@@ -127,9 +132,9 @@ private:
     bool CanSampleBladePart(FName PartName) const;
     FDelegateHandle PhysicsCreatedHandle;
 	
-	void OnActionMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-
-	void OnActionMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	void FinishAction(bool bInterrupted);
+	void OnActionMontageEnded(UAnimMontage* Montage, bool bInterrupted, int32 InstanceId);
+	void OnActionMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceId);
 	void OnPowerClashBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	void OnPowerClashMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	void CancelActivePowerClash();
@@ -147,6 +152,7 @@ private:
 	float ResolveControlHitAngle(const FHitResult& Hit, const AActor* Attacker, FVector DirectionToSource) const;
 	
 	bool bActionInProgress = false;
+	int32 ActionInstanceId = INDEX_NONE;
 	TOptional<EVisibilityBasedAnimTickOption> PreviousBlastMeshTickOption;
 	FName LastStartedActionName = NAME_None;
 	int32 ConsecutiveActionCount = 0;

@@ -44,16 +44,16 @@ EBTNodeResult::Type UBTTask_SpecialAction::ExecuteTask(UBehaviorTreeComponent& O
     Monster->StopAction();
     ActiveAnim = Anim;
     ActiveMontage = Montage;
-    if (Anim->Montage_Play(Montage, PlayRate) <= 0.f)
+    if (AEm160::PlayTransitionMontage(*Anim, *Montage, PlayRate) <= 0.f)
     {
         ActiveAnim.Reset();
         ActiveMontage = nullptr;
         bEnded = bInterrupted = true;
         return EBTNodeResult::InProgress;
     }
-    FOnMontageEnded End;
-    End.BindUObject(this, &UBTTask_SpecialAction::MontageEnded);
-    Anim->Montage_SetEndDelegate(End, Montage);
+    FOnMontageBlendingOutStarted BlendOut;
+    BlendOut.BindUObject(this, &UBTTask_SpecialAction::OnBlendOut);
+    Anim->Montage_SetBlendingOutDelegate(BlendOut, Montage);
     return EBTNodeResult::InProgress;
 }
 void UBTTask_SpecialAction::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
@@ -71,7 +71,7 @@ void UBTTask_SpecialAction::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
         return;
     }
     const bool bTimeout = State->GetStateElapsedSeconds() >= MaxDuration;
-    // IsActive becomes false during natural blend-out, before the end delegate reports success.
+    // 与吼叫效果的结束时机一致。交由下一次行为树 Tick 切换状态，避免在动画回调内重入。
     if (!bEnded && ActiveAnim.IsValid() && ActiveMontage && !bTimeout) return;
     const bool bSuccess = bEnded && !bInterrupted && !bTimeout;
     const UBlackboardComponent* BB = OwnerComp.GetBlackboardComponent();
@@ -83,7 +83,7 @@ void UBTTask_SpecialAction::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
     if (OwnerComp.GetTaskStatus(this) == EBTTaskStatus::Active)
         FinishLatentTask(OwnerComp, bSuccess && bChanged ? EBTNodeResult::Succeeded : EBTNodeResult::Failed);
 }
-void UBTTask_SpecialAction::MontageEnded(UAnimMontage* Montage, bool bWasInterrupted)
+void UBTTask_SpecialAction::OnBlendOut(UAnimMontage* Montage, bool bWasInterrupted)
 {
     if (Montage != ActiveMontage.Get()) return;
     bEnded = true;
@@ -93,7 +93,7 @@ void UBTTask_SpecialAction::Cleanup()
 {
     if (UAnimInstance* Anim = ActiveAnim.Get(); Anim && ActiveMontage)
     {
-        if (FOnMontageEnded* End = Anim->Montage_GetEndedDelegate(ActiveMontage.Get())) End->Unbind();
+        if (auto* BlendOut = Anim->Montage_GetBlendingOutDelegate(ActiveMontage.Get())) BlendOut->Unbind();
         if (Anim->Montage_IsActive(ActiveMontage.Get())) Anim->Montage_Stop(0.1f, ActiveMontage.Get());
     }
     ActiveMonster.Reset();

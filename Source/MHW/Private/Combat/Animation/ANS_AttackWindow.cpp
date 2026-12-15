@@ -6,15 +6,20 @@
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Hunter/HunterCharacter.h"
+#include "Em160.h"
 
 namespace
 {
 	bool CanHandleAttackNotify(USkeletalMeshComponent* Mesh, const FAnimNotifyEventReference& EventReference, bool bEnding)
 	{
 		if (!Mesh) return false;
+		const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+		if (const AEm160* Monster = Cast<AEm160>(Mesh->GetOwner()))
+		{
+			return Mesh == Monster->GetMesh() && Context && Monster->IsCurrentActionInstance(Context->MontageInstanceID);
+		}
 		const AHunterCharacter* Hunter = Cast<AHunterCharacter>(Mesh->GetOwner());
 		if (!Hunter) return true;
-		const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
 		// 不猜测当前实例：通知可能来自仍在淡出的旧蒙太奇，甚至同一资产的上一次播放。
 		if (Mesh != Hunter->GetMesh() || !Context) return false;
 		return bEnding ? Hunter->IsCurrentActionInstance(Context->MontageInstanceID)

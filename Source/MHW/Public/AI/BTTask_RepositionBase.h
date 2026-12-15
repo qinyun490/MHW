@@ -55,7 +55,7 @@ protected:
     TWeakObjectPtr<AActor> ActiveTarget;
 private:
     void Cleanup();
-    void MontageEnded(UAnimMontage* Montage, bool bInterrupted);
+    void OnMovementBlendOut(UAnimMontage* Montage, bool bInterrupted);
     bool bSavedRotation = false;
     bool bOldYaw = false;
     bool bOldOrient = false;

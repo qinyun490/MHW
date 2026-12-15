@@ -31,7 +31,7 @@ protected:
     void OnTaskFinished(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTNodeResult::Type Result) override;
 private:
     void Cleanup();
-    void MontageEnded(UAnimMontage* Montage, bool bInterrupted);
+    void OnBlendOut(UAnimMontage* Montage, bool bInterrupted);
     TWeakObjectPtr<AEm160> ActiveMonster;
     TWeakObjectPtr<UAnimInstance> ActiveAnim;
     UPROPERTY(Transient)

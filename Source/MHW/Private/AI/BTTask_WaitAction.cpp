@@ -42,17 +42,17 @@ EBTNodeResult::Type UBTTask_WaitAction::ExecuteTask(UBehaviorTreeComponent& Owne
     }
     UAnimInstance* Anim = Monster->GetMesh()->GetAnimInstance();
     if (!Anim || !Selected || !Selected->bEnableAutoBlendOut || Monster->IsActionInProgress()
-        || Anim->IsAnyMontagePlaying()) return EBTNodeResult::Failed;
-    if (Anim->Montage_Play(Selected, PlayRate, EMontagePlayReturnType::MontageLength, 0.f, false) <= 0.f)
+        || Anim->GetCurrentActiveMontage()) return EBTNodeResult::Failed;
+    if (AEm160::PlayTransitionMontage(*Anim, *Selected, PlayRate, false) <= 0.f)
         return EBTNodeResult::Failed;
     ActiveMonster = Monster;
     ActiveAnim = Anim;
     ActiveMontage = Selected;
     Elapsed = 0.f;
     bEnded = bInterrupted = false;
-    FOnMontageEnded End;
-    End.BindUObject(this, &UBTTask_WaitAction::MontageEnded);
-    Anim->Montage_SetEndDelegate(End, Selected);
+    FOnMontageBlendingOutStarted BlendOut;
+    BlendOut.BindUObject(this, &UBTTask_WaitAction::OnBlendOut);
+    Anim->Montage_SetBlendingOutDelegate(BlendOut, Selected);
     return EBTNodeResult::InProgress;
 }
 void UBTTask_WaitAction::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
@@ -69,8 +69,9 @@ void UBTTask_WaitAction::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
     else if (!ActiveAnim.IsValid() || !ActiveAnim->Montage_IsActive(ActiveMontage.Get()))
         FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 }
-void UBTTask_WaitAction::MontageEnded(UAnimMontage* Montage, bool bWasInterrupted)
+void UBTTask_WaitAction::OnBlendOut(UAnimMontage* Montage, bool bWasInterrupted)
 {
+    if (Montage != ActiveMontage) return;
     bEnded = true;
     bInterrupted = bWasInterrupted;
 }
@@ -78,7 +79,7 @@ void UBTTask_WaitAction::Cleanup()
 {
     if (UAnimInstance* Anim = ActiveAnim.Get(); Anim && ActiveMontage)
     {
-        if (FOnMontageEnded* End = Anim->Montage_GetEndedDelegate(ActiveMontage.Get())) End->Unbind();
+        if (auto* BlendOut = Anim->Montage_GetBlendingOutDelegate(ActiveMontage.Get())) BlendOut->Unbind();
         if (Anim->Montage_IsActive(ActiveMontage.Get())) Anim->Montage_Stop(0.1f, ActiveMontage.Get());
     }
     ActiveMonster.Reset();

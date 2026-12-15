@@ -542,7 +542,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Hunter|Hit Reaction", meta = (ClampMin = "0.0", Units = "s", DisplayName = "躺稳后最长等待时间"))
 	float MaxDownWaitSeconds = 2.f;
 
-	// 第一次进入 DownLoop 时登记；负数表示本次受击尚未开始等待。
 	double AutoGetUpTime = -1.0;
 	EBodyHitReaction ActiveBodyHitReaction = EBodyHitReaction::None;
 	EHitDirection ActiveHitDirection = EHitDirection::Unknown;

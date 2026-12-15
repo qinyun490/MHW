@@ -24,7 +24,6 @@ AEm160* AHunterGameMode::GetHuntTarget() const
 void AHunterGameMode::StartPlay()
 {
     Super::StartPlay();
-    // PIE 和关卡重开时，玩家控制的 Pawn 可能晚于 GameMode 出现。
     GetWorldTimerManager().SetTimer(FindParticipantsTimer, this, &AHunterGameMode::BindParticipants, 0.25f, true);
     BindParticipants();
 }
@@ -69,7 +68,6 @@ void AHunterGameMode::FinishHunt(EHuntPhase Result)
     {
         if (It->GetOwner() == Target.Get()) It->Destroy();
     }
-    // 等这一击的采样和伤害回调返回，再结束战斗动作。
     GetWorldTimerManager().SetTimerForNextTick(this, &AHunterGameMode::EndCombat);
 }
 

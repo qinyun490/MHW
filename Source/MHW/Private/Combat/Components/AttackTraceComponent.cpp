@@ -2,6 +2,7 @@
 #include "Combat/TrainingDummy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -9,6 +10,16 @@
 #include "Engine/HitResult.h"
 #include "Combat/AttackHitReceiver.h"
 #include "Combat/AttackSampleContact.h"
+
+static TAutoConsoleVariable<float> CVarAttackTraceLifetime(
+	TEXT("mhw.TraceLifetime"), 0.32f,
+	TEXT("Seconds to display attack debug samples. Clamped to [0, 3]."));
+static TAutoConsoleVariable<int32> CVarTraceDebugSegment(
+	TEXT("mhw.TraceSegment"), -1,
+	TEXT("Draw one segment per part. -1 draws all, 0 is the first point. Debug display only."));
+static TAutoConsoleVariable<int32> CVarTraceDebugStride(
+	TEXT("mhw.TraceDrawStride"), 1,
+	TEXT("Display every Nth intermediate sample and always show the current pose. Does not affect collision."));
 
 UAttackTraceComponent::UAttackTraceComponent()
 {
@@ -202,6 +213,9 @@ void UAttackTraceComponent::SampleAttack()
 		}
         // 移动时也检查起始姿势；静止时同一个姿势只查一次。
         const bool bStationary = MaxTravel <= KINDA_SMALL_NUMBER;
+		const int32 DebugSegment = bDrawAttackDebug ? CVarTraceDebugSegment.GetValueOnGameThread() : -1;
+		const int32 DrawStride = bDrawAttackDebug ? FMath::Max(1, CVarTraceDebugStride.GetValueOnGameThread()) : 1;
+		const float DrawLifetime = bDrawAttackDebug ? FMath::Clamp(CVarAttackTraceLifetime.GetValueOnGameThread(), 0.f, 3.f) : 0.f;
 		for (int32 Step = bStationary ? Steps : 0; Step <= Steps; ++Step)
 		{
 			const double Alpha = bStationary ? 0.0 : double(Step) / Steps;
@@ -234,15 +248,18 @@ void UAttackTraceComponent::SampleAttack()
 					ContactResults.Append(SegmentResults);
 				}
 
-				const FColor DebugColor = Step == Steps ? FColor::Red : FColor::Yellow;
-				if (bDrawAttackDebug && Length > KINDA_SMALL_NUMBER)
+				if (bDrawAttackDebug && (DebugSegment < 0 || Index == DebugSegment)
+					&& (Step == Steps || (Step > 0 && Step % DrawStride == 0) || DrawStride == 1))
 				{
-					DrawDebugCapsule(World, Center, HalfHeight, Radius, Rotation,
-						DebugColor, false, 10.0f);
-				}
-				else if (bDrawAttackDebug)
-				{
-					DrawDebugSphere(World, Center, Radius, 16, DebugColor, false, 0.05f);
+					const FColor DebugColor = Step == Steps ? FColor::Red : FColor::Yellow;
+					if (Length > KINDA_SMALL_NUMBER)
+					{
+						DrawDebugCapsule(World, Center, HalfHeight, Radius, Rotation, DebugColor, false, DrawLifetime);
+					}
+					else
+					{
+						DrawDebugSphere(World, Center, Radius, 16, DebugColor, false, DrawLifetime);
+					}
 				}
 				PreviousPoint = Point;
 			}

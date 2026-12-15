@@ -23,10 +23,16 @@ class MHW_API AHunterGameMode : public AGameModeBase
 	GENERATED_BODY()
 
 public:
+
 	AHunterGameMode();
-    UFUNCTION(BlueprintPure, Category="狩猎") EHuntPhase GetHuntPhase() const { return Phase; }
-    UFUNCTION(BlueprintPure, Category="狩猎") AEm160* GetHuntTarget() const;
-    UFUNCTION(BlueprintCallable, Category="狩猎") void RetryHunt();
+    UFUNCTION(BlueprintPure, Category="狩猎")
+    EHuntPhase GetHuntPhase() const { return Phase; }
+
+    UFUNCTION(BlueprintPure, Category="狩猎")
+    AEm160* GetHuntTarget() const;
+
+    UFUNCTION(BlueprintCallable, Category="狩猎")
+    void RetryHunt();
 
 protected:
     virtual void StartPlay() override;

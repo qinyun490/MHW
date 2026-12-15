@@ -1,34 +1,9 @@
-﻿#if WITH_EDITOR
-#include "Hunter/HunterCharacter.h"
+#if WITH_EDITOR
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
-#include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 
-// Editor-only PIE fixture. The normal receiver decides direction, damage and reaction.
-static FAutoConsoleCommandWithWorldAndArgs HitProbe(TEXT("MHW.PIE.HitReaction"), TEXT("Reaction and source: Down|Launch Front|Back|Left|Right"),
-    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-    {
-        if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 2) return;
-        APlayerController* PC = World->GetFirstPlayerController();
-        AHunterCharacter* P = PC ? Cast<AHunterCharacter>(PC->GetPawn()) : nullptr;
-        if (!P) return;
-        FVector D = P->GetActorForwardVector();
-        if (Args[1] == TEXT("Back")) D *= -1;
-        else if (Args[1] == TEXT("Left")) D = -P->GetActorRightVector();
-        else if (Args[1] == TEXT("Right")) D = P->GetActorRightVector();
-        else if (Args[1] != TEXT("Front")) return;
-        FAttackHitRequest R;
-        R.Hit = FHitResult(P,P->GetMesh(),P->GetActorLocation(),D);
-        R.IncomingDamage = 1.f;
-        R.DirectionToHitSource = D;
-        R.BodyHitReaction = Args[0] == TEXT("Launch") ? EBodyHitReaction::Launch : EBodyHitReaction::Knockdown;
-        const auto Result = P->EvaluateAttackHit(R);
-        P->CommitAttackHit(R,Result);
-    }));
-
-// Builds an editor fixture montage from section, sequence, start, end, rate, next tuples.
+// Builds an montage from section, sequence, start, end, rate, next tuples.
 // Original: edits the live hunter reactions in the organized animation library.
 static FAutoConsoleCommand HitSections(TEXT("MHW.Editor.BuildHitMontage"),TEXT("Configure hunter hit reaction sections"),
     FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)

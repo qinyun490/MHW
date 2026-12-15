@@ -181,7 +181,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "武器|瞄准|镜头", meta = (DisplayName = "瞄准镜头过渡速度", ClampMin = "0.1"))
 	float AimCameraInterpSpeed = 10.f;
 
-	// 远程瞄准时相对于普通弹簧臂SocketOffset的增量，Y正值移向右肩。
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "武器|瞄准|镜头", meta = (DisplayName = "瞄准镜头偏移"))
 	FVector AimSocketOffset = FVector(0.f, 65.f, 0.f);
 	

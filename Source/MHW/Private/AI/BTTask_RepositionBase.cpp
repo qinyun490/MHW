@@ -152,7 +152,7 @@ bool UBTTask_RepositionBase::PlayMovementMontage(UAnimMontage* Montage, float Ra
     AEm160* Monster = ActiveMonster.Get();
     UAnimInstance* Anim = Monster->GetMesh()->GetAnimInstance();
     if (!Montage || !Montage->HasRootMotion() || !Montage->bEnableAutoBlendOut || !Anim || !Monster->MotionWarping
-        || !FMath::IsFinite(Rate) || Rate <= 0.f || Anim->IsAnyMontagePlaying()
+        || !FMath::IsFinite(Rate) || Rate <= 0.f || Anim->GetCurrentActiveMontage()
         || (Anim->RootMotionMode != ERootMotionMode::RootMotionFromMontagesOnly
             && Anim->RootMotionMode != ERootMotionMode::RootMotionFromEverything))
     {
@@ -172,15 +172,15 @@ bool UBTTask_RepositionBase::PlayMovementMontage(UAnimMontage* Montage, float Ra
     MovementAnim = Anim;
     MovementMontage = Montage;
     bMontageEnded = bMontageInterrupted = false;
-    if (Anim->Montage_Play(Montage, Rate, EMontagePlayReturnType::MontageLength, 0.f, false) <= 0.f) return false;
+    if (AEm160::PlayTransitionMontage(*Anim, *Montage, Rate, false) <= 0.f) return false;
     if (!Section.IsNone()) Anim->Montage_JumpToSection(Section, Montage);
-    FOnMontageEnded End;
-    End.BindUObject(this, &UBTTask_RepositionBase::MontageEnded);
-    Anim->Montage_SetEndDelegate(End, Montage);
+    FOnMontageBlendingOutStarted BlendOut;
+    BlendOut.BindUObject(this, &UBTTask_RepositionBase::OnMovementBlendOut);
+    Anim->Montage_SetBlendingOutDelegate(BlendOut, Montage);
     return true;
 }
 
-void UBTTask_RepositionBase::MontageEnded(UAnimMontage* Montage, bool bInterrupted)
+void UBTTask_RepositionBase::OnMovementBlendOut(UAnimMontage* Montage, bool bInterrupted)
 {
     if (Montage != MovementMontage) return;
     bMontageEnded = true;
@@ -191,7 +191,7 @@ void UBTTask_RepositionBase::StopMovementMontage(float BlendOutSeconds)
 {
     if (UAnimInstance* Anim = MovementAnim.Get(); Anim && MovementMontage)
     {
-        if (auto* End = Anim->Montage_GetEndedDelegate(MovementMontage)) End->Unbind();
+        if (auto* BlendOut = Anim->Montage_GetBlendingOutDelegate(MovementMontage)) BlendOut->Unbind();
         // Abort must not leave root motion running after the reservation is released.
         if (Anim->Montage_IsActive(MovementMontage))
         {

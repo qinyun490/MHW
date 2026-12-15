@@ -14,6 +14,7 @@
 #include "Combat/Components/AttackTraceComponent.h"
 #include "Combat/MonsterActionRow.h"
 #include "Combat/Animation/AN_MonsterBlast.h"
+#include "Combat/Animation/ANS_AttackWindow.h"
 #include "Combat/MonsterBlastArea.h"
 #include "Combat/Em160AttributeSet.h"
 #include "Engine/World.h"
@@ -163,6 +164,7 @@ void AEm160::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	AttackTrace->ClearAttack();
 	
 	bActionInProgress = false;
+	ActionInstanceId = INDEX_NONE;
 	CurrentActionData = FMonsterActionRow();
 	CurrentActionMontage = nullptr;
 	MonsterState->OnStateChanged.RemoveAll(this);
@@ -409,7 +411,7 @@ void AEm160::FinishPowerClash(bool bInterrupted)
 	{
 		Anim->Montage_Stop(0.12f, Montage);
 	}
-	OnActionMontageEnded(Montage, bInterrupted);
+	FinishAction(bInterrupted);
 }
 
 double AEm160::GetActionSelectionWeight(FName ActionName, double BaseWeight) const
@@ -419,6 +421,25 @@ double AEm160::GetActionSelectionWeight(FName ActionName, double BaseWeight) con
 		return BaseWeight;
 	}
 	return BaseWeight / (1.0 + ConsecutiveActionCount);
+}
+
+float AEm160::PlayTransitionMontage(UAnimInstance& Anim, UAnimMontage& Montage, float Rate, bool bStopAllMontages)
+{
+	// 行为树选招可能用掉几帧。新动作混入太慢时，Slot 会把缺失的权重补给底层待机。
+	FAlphaBlendArgs BlendIn(Montage.BlendIn);
+	for (int32 Index = Anim.MontageInstances.Num() - 1; Index >= 0; --Index)
+	{
+		const FAnimMontageInstance* Previous = Anim.MontageInstances[Index];
+		if (!Previous || !Previous->IsValid() || Previous->Montage->GetGroupName() != Montage.GetGroupName()) continue;
+		if (Previous->IsStopped() && Previous->GetWeight() > ZERO_ANIMWEIGHT_THRESH)
+		{
+			// 仅缩短本次混入，保留最少 80ms 的过渡，避免尾帧切入时硬切。
+			const float Remaining = Previous->GetBlend().GetBlendTimeRemaining();
+			BlendIn.BlendTime = FMath::Min(BlendIn.BlendTime, FMath::Max(0.08f, Remaining));
+		}
+		break;
+	}
+	return Anim.Montage_PlayWithBlendIn(&Montage, BlendIn, Rate, EMontagePlayReturnType::MontageLength, 0.f, bStopAllMontages);
 }
 
 bool AEm160::PlayAction(FName ActionName)
@@ -439,20 +460,23 @@ bool AEm160::PlayAction(FName ActionName)
 		return false;
 	}
 	AttackTrace->PrepareAttack(Action->HitSettings);
-	const float MontageLength = AnimInstance->Montage_Play(MontageToPlay, Action->PlayRate);
-	if (MontageLength <= 0.0f)
+	const float MontageLength = PlayTransitionMontage(*AnimInstance, *MontageToPlay, Action->PlayRate);
+	const FAnimMontageInstance* Instance = MontageLength > 0.f ? AnimInstance->GetActiveInstanceForMontage(MontageToPlay) : nullptr;
+	if (!Instance)
 	{
 		AttackTrace->ClearAttack();
 		UE_LOG(LogTemp, Warning, TEXT("招式播放失败：%s"), *GetNameSafe(MontageToPlay));
 		return false;
 	}
 	
+	// 同一招可以连续播放。上一次的 End 回调不能结束刚刚启动的同名蒙太奇。
+	ActionInstanceId = Instance->GetInstanceID();
 	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &AEm160::OnActionMontageEnded);
+	EndDelegate.BindUObject(this, &AEm160::OnActionMontageEnded, ActionInstanceId);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, MontageToPlay);
 	
 	FOnMontageBlendingOutStarted BlendOutDelegate;
-	BlendOutDelegate.BindUObject(this, &AEm160::OnActionMontageBlendingOut);
+	BlendOutDelegate.BindUObject(this, &AEm160::OnActionMontageBlendingOut, ActionInstanceId);
 	AnimInstance->Montage_SetBlendingOutDelegate(BlendOutDelegate, MontageToPlay);
 
 	CurrentActionData = *Action;
@@ -538,16 +562,20 @@ void AEm160::PlaceActionBlasts(const UAN_MonsterBlast& Placement, int32 MontageI
 	}
 }
 
-void AEm160::OnActionMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+void AEm160::OnActionMontageEnded(UAnimMontage* Montage, bool bInterrupted, int32 InstanceId)
 {
-	if (!bActionInProgress || Montage != CurrentActionMontage.Get())
+	if (IsCurrentActionInstance(InstanceId) && Montage == CurrentActionMontage.Get())
 	{
-		return;
+		FinishAction(bInterrupted);
 	}
-	
-	AttackTrace->ClearAttack();
-	
+}
+
+void AEm160::FinishAction(bool bInterrupted)
+{
+	if (!bActionInProgress) return;
 	bActionInProgress = false;
+	ActionInstanceId = INDEX_NONE;
+	AttackTrace->ClearAttack();
 	if (PreviousBlastMeshTickOption.IsSet())
 	{
 		GetMesh()->VisibilityBasedAnimTickOption = PreviousBlastMeshTickOption.GetValue();
@@ -560,13 +588,32 @@ void AEm160::OnActionMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 	OnActionFinished.Broadcast(bInterrupted);
 }
 
-void AEm160::OnActionMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+void AEm160::OnActionMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceId)
 {
-	if (bInterrupted && bActionInProgress && Montage == CurrentActionMontage.Get())
+	if (!IsCurrentActionInstance(InstanceId) || Montage != CurrentActionMontage.Get()) return;
+	if (bInterrupted)
 	{
-        ReleaseFlightMode();
+		ReleaseFlightMode();
 		AttackTrace->ClearAttack();
+		return;
 	}
+
+	// 飞行和仍有判定的招式交给 End 收尾，避免截断位移或漏掉最后一段伤害。
+	if (bOwnsFlightMode || AttackTrace->IsWindowOpen()) return;
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	const FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(InstanceId) : nullptr;
+	if (!Instance) return;
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		if ((Event.NotifyStateClass.IsA<UANS_AttackWindow>() && Event.GetEndTriggerTime() > Instance->GetPosition())
+			|| (Event.Notify.IsA<UAN_MonsterBlast>() && Event.GetTriggerTime() > Instance->GetPosition()))
+		{
+			return;
+		}
+	}
+
+	// 这里只交还行为树，不 Stop 动画。下一动作可以在旧姿势仍有权重时混入。
+	FinishAction(false);
 }
 
 void AEm160::StopAction()
@@ -585,7 +632,7 @@ void AEm160::StopAction()
 	}
 	else
 	{
-		OnActionMontageEnded(CurrentActionMontage.Get(), true);
+		FinishAction(true);
 	}
 }
 
